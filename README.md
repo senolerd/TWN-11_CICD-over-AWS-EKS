@@ -21,9 +21,9 @@ Pipeline's workflow stages;
 
 <br>
 
-*Ingress activity (Gateway Class, Gateway and HTTPRoute) is not included to heither to pipeline nor helm chart on purpose.*
+*Ingress activity (Gateway Class, Gateway and HTTPRoute) is not included to neither to pipeline nor helm chart on purpose.*
 
-*There is another jenkins file "Jenkinsfile-local-kvm" if it would like to be run against to LKE, baremetal, kvm kind of k8s clusters* 
+*Also, there is another jenkins file "Jenkinsfile-local-kvm" if it would like to be run against to LKE, baremetal, kvm kind of k8s clusters* 
 
 
 <br>
