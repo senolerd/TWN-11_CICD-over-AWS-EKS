@@ -1,29 +1,57 @@
-## Java Maven application CI-CD with Jenkins and AWS EKS-ECR 
+## Java Maven application CI/CD with Jenkins and AWS EKS/ECR
 
-Required applications expected to installed on Jenkins servers/containers that will be used at pipeline workflow;
-- awscli2: For pulling EKS clusters config file
-- helm: Installing/Updating the application and its further updates.
+A Spring Boot (Java/Maven) app deployed to AWS EKS via a Jenkins pipeline, using ECR as the image registry and Helm for the release.
 
+### Repository layout
 
-Pipeline's workflow stages;
-- Pulls java maven app from GitHub
-- Compiles app code
-- Creates OCI image, tags for ECR and push the image repository
-	- Asks AWS ECR login token via aws cli
-	- Asks AWS STS what is the Account ID of the given Access Key via aws cli
-	- Builds a registry address from Accound ID, and logins to registry
-	- Checks repo's existence. Will be created if it's not exist.
-	- Builds image with AWS ECR repository, application version and jenkins build no
-	- Pushes the repo
-- Deploys (creates/upgrades) a new Helm chart to with new image to AWS EKS
-- Bumps up the app version in pom.xml for next minor version
-- Pushes version updated pom.xml to codebase 
+- `src/`, `pom.xml` — the Java Maven application
+- `Jenkinsfile` — main pipeline: builds the app, pushes to ECR, deploys to AWS EKS
+- `Jenkinsfile-local-kvm` — alternate pipeline for non-AWS clusters (bare-metal/KVM/local k8s), pushing to Docker Hub instead of ECR
+- `utils.groovy` — shared pipeline steps used by both Jenkinsfiles
+- `helm-chart/` — Helm chart used to deploy the app
+- `eksctl/cluster.yaml` — eksctl config for provisioning the test EKS cluster used by the `Jenkinsfile` pipeline
 
 <br>
 
-*Ingress activity (Gateway Class, Gateway and HTTPRoute) is not included to neither to pipeline nor helm chart on purpose.*
+### Required tooling on the Jenkins agent
 
-*Also, there is another jenkins file "Jenkinsfile-local-kvm" if it would like to be run against to LKE, baremetal, kvm kind of k8s clusters* 
+- `awscli2` — pulls the EKS cluster kubeconfig, authenticates to ECR
+- `helm` — installs/upgrades the application release
+- `maven` — builds the app
+
+<br>
+
+### Jenkins credentials required (`Jenkinsfile`)
+
+| Credential ID | Type | Purpose |
+|---|---|---|
+| `aws-jenkins-access-key` | Username/Password (username treated as secret) | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for AWS CLI calls |
+| `git_rsa_priv` | SSH key | Pushes the version-bump commit back to GitHub |
+
+`Jenkinsfile-local-kvm` additionally needs `dockerhub-pat-rw` (registry push) and `k8s-config-kvm` (kubeconfig file credential).
+
+<br>
+
+### Pipeline workflow (`Jenkinsfile`)
+
+- Pulls the Java Maven app from GitHub
+- Compiles the app code
+- Creates an OCI image, tags it for ECR and pushes it
+  - Gets an ECR login token via AWS CLI
+  - Gets the AWS account ID via AWS STS
+  - Builds the registry address from the account ID and logs in
+  - Creates the ECR repo if it doesn't exist yet
+  - Builds the image tagged with app version + Jenkins build number
+  - Pushes the image
+- Deploys (creates/upgrades) the Helm release on AWS EKS
+- Bumps the app version in `pom.xml` for the next minor release
+- Pushes the version-bumped `pom.xml` back to the repo
+
+<br>
+
+*Ingress activity (Gateway Class, Gateway and HTTPRoute) is not included to heither to pipeline nor helm chart on purpose.*
+
+*There is another jenkins file "Jenkinsfile-local-kvm" if it would like to be run against to LKE, baremetal, kvm kind of k8s clusters* 
 
 
 <br>
