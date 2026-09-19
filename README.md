@@ -73,3 +73,16 @@ Quick Policy for the user going to be used their Access Key for deployment pipel
 	]
 }
 ```
+
+<br>
+
+### Troubleshooting
+
+**`eksctl delete cluster` hangs forever on "N pods are unevictable from node ..."**
+
+`eksctl` cordons every node in the nodegroup up front, then drains them one at a time. On a small cluster (e.g. 2 nodes, one replica of `coredns`/`metrics-server` per node) this deadlocks against their `PodDisruptionBudget`s: eviction of the replica on the node being drained is only allowed if the other replica is `Ready`, but that other replica can never reschedule since every node is already cordoned. The `PodDisruptionBudget` ends up reporting `ALLOWED DISRUPTIONS: 0` and `eksctl` retries indefinitely.
+
+Fix — since the cluster is being torn down anyway, drop the PDBs so eviction can proceed; the in-progress `eksctl delete` will pick this up on its next retry:
+```
+kubectl delete pdb coredns metrics-server -n kube-system
+```
