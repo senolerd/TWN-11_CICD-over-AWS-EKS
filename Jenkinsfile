@@ -29,7 +29,7 @@ pipeline {
 
         AWS_REGION = "us-east-1"
         AWS_JENKINS_CRED_ID = "aws-jenkins-access-key"
-        EKS_CLUSTER_NAME = "" // The name that used at eksctl/cluster.yaml
+        EKS_CLUSTER_NAME = "test-cluster" // The name that used at eksctl/cluster.yaml
         ECR_REPO_NAME = 'java-maven-app'
         APP_NAMESPACE = "java-maven"
     }
@@ -37,7 +37,7 @@ pipeline {
     tools { 
         maven 'Maven'
     }
-    
+
     stages {
         stage('init') {
             steps {
