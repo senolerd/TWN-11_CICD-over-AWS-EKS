@@ -6,7 +6,6 @@ A Spring Boot (Java/Maven) app deployed to AWS EKS via a Jenkins pipeline, using
 
 - `src/`, `pom.xml` — the Java Maven application
 - `Jenkinsfile` — main pipeline: builds the app, pushes to ECR, deploys to AWS EKS
-- `Jenkinsfile-local-kvm` — alternate pipeline for non-AWS clusters (bare-metal/KVM/local k8s), pushing to Docker Hub instead of ECR
 - `utils.groovy` — shared pipeline steps used by both Jenkinsfiles
 - `helm-chart/` — Helm chart used to deploy the app
 - `eksctl/cluster.yaml` — eksctl config for provisioning the test EKS cluster used by the `Jenkinsfile` pipeline
@@ -28,7 +27,6 @@ A Spring Boot (Java/Maven) app deployed to AWS EKS via a Jenkins pipeline, using
 | `aws-jenkins-access-key` | Username/Password (username treated as secret) | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for AWS CLI calls |
 | `git_rsa_priv` | SSH key | Pushes the version-bump commit back to GitHub |
 
-`Jenkinsfile-local-kvm` additionally needs `dockerhub-pat-rw` (registry push) and `k8s-config-kvm` (kubeconfig file credential).
 
 <br>
 
@@ -50,9 +48,6 @@ A Spring Boot (Java/Maven) app deployed to AWS EKS via a Jenkins pipeline, using
 <br>
 
 *Ingress activity (Gateway Class, Gateway and HTTPRoute) is not included to heither to pipeline nor helm chart on purpose.*
-
-*There is another jenkins file "Jenkinsfile-local-kvm" if it would like to be run against to LKE, baremetal, kvm kind of k8s clusters* 
-
 
 <br>
 
