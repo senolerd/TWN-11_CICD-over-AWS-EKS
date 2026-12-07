@@ -25,7 +25,7 @@ EOF
 
 void buildImage() {
 
-    withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_ACC_KEY_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
+    withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
         env.ECR_TOKEN = sh(script:'aws ecr get-login-password', returnStdout: true).trim()
         env.AWS_ACCOUNT = sh(script:'aws sts get-caller-identity --query "Account" --output text', returnStdout: true).trim()
         env.ECR_REGISTRY = "${env.AWS_ACCOUNT}.dkr.ecr.${env.AWS_REGION}.amazonaws.com"

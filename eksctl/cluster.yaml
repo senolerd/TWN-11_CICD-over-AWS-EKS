@@ -5,7 +5,7 @@ metadata:
   name: test-cluster
   region: us-east-1
   version: "1.36"
-nodeGroups:
+managedNodeGroups:
   - name: ng1
     instanceType: t3.small
     desiredCapacity: 2
@@ -14,6 +14,8 @@ nodeGroups:
     volumeSize: 20
     ssh:
       publicKeyName: devops-key
+addonsConfig:
+  disableDefaultAddons: true
 addons:
   - name: eks-pod-identity-agent
   - name: vpc-cni
@@ -22,3 +24,8 @@ addons:
         serviceAccountName: aws-node
         permissionPolicyARNs:
           - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+  - name: kube-proxy
+  - name: coredns
+    configurationValues: |-
+      podDisruptionBudget:
+        enabled: false
