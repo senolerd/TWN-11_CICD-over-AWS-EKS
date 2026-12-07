@@ -82,8 +82,8 @@ void gitPushNewVersion() {
     withCredentials([gitUsernamePassword(credentialsId: GIT_CRED_ID, gitToolName: 'Default')]) {
         // gitUsernamePassword type of credential comes from "Git plugin"
         sh """
-            git config --local user.name "${CI_USER_NAME}
-            git config --local user.email "${CI_USER_MAIL}
+            git config --local user.name "${CI_USER_NAME}"
+            git config --local user.email "${CI_USER_MAIL}"
             git add pom.xml
             git commit -m "Version bump ${SKIP_SIGN}"
             git push origin HEAD:main

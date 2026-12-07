@@ -3,11 +3,32 @@ kind: Service
 metadata:
   name: java-maven-app-svc
 spec:
-  type: NodePort
+  type: LoadBalancer
+  # type: NodePort
   selector:
     app: java-maven-app
   ports:
     - protocol: TCP
-      port: 8080
+      port: 80
       targetPort: 8080
-      nodePort: 32080
+      # nodePort: 32080
+
+
+# with LBC
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: my-app-nlb
+#   annotations:
+#     service.beta.kubernetes.io/aws-load-balancer-type: "external"
+#     service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
+#     service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+# spec:
+#   type: LoadBalancer
+#   selector:
+#     app: my-app
+#   ports:
+#     - name: http
+#       port: 80
+#       targetPort: 8080
+#       protocol: TCP
