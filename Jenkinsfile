@@ -4,7 +4,7 @@ pipeline {
     agent any
     environment {
         //// CONTAINER SETTINGS ////
-        // JRE image that application will be served on
+        // Application's base image for JRE. Image changes might need extra attention to CMD at utils.createContainerfile
         JRE = 'cgr.dev/chainguard/jre:latest'
 
         ////  PIPELINE  SETTINGS ////
@@ -43,6 +43,7 @@ pipeline {
             steps {
                 script {
                     utils = load 'utils.groovy'
+                    utils.eksClusterCheck()
                     env.APP_VER = utils.getAppVersion()
                 }
             }

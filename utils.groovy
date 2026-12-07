@@ -23,6 +23,7 @@ EOF
     """
 }
 
+
 void buildImage() {
 
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
@@ -30,10 +31,10 @@ void buildImage() {
         env.AWS_ACCOUNT = sh(script:'aws sts get-caller-identity --query "Account" --output text', returnStdout: true).trim()
         env.ECR_REGISTRY = "${env.AWS_ACCOUNT}.dkr.ecr.${env.AWS_REGION}.amazonaws.com"
         
-        echo "Being sure whether the repo is exist"
+        echo "ECR Repo check"
         sh 'aws ecr create-repository --repository-name $ECR_REPO_NAME || true'
 
-        echo "Logging in to ECR"
+        echo "Logging in to the ECR"
         sh '''
             set +x 
             podman login -u AWS -p $ECR_TOKEN ${AWS_ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com 
@@ -45,12 +46,11 @@ void buildImage() {
         
         env.IMAGE_NAME = "${AWS_ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO_NAME}:${APP_VER}-jbn${BUILD_NUMBER}"
         
-        echo "BUILDING"
+        echo "Building image"
         sh """
             podman build -t ${env.IMAGE_NAME} .
             podman image prune -f
         """
-
     }
 }
 
@@ -90,5 +90,17 @@ void gitPushNewVersion() {
         """
     }
 }
+
+void eksClusterCheck(){
+    echo "Checking cluster existence"
+    withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
+        try {
+            sh("aws eks describe-cluster --name ${env.EKS_CLUSTER_NAME} --region ${env.AWS_REGION}")
+        } catch (Exception e) {
+            error("Cluster named '${env.EKS_CLUSTER_NAME}' not found ")
+        }
+    }
+}
+
 
 return this
