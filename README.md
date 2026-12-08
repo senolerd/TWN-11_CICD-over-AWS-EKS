@@ -2,11 +2,11 @@
 
 A Jenkins pipeline that builds a Spring Boot (Java/Maven) application, packages it as an OCI image with Podman, pushes it to Amazon ECR and deploys it to an AWS EKS cluster with Helm. After every successful deployment, the pipeline bumps the application version in `pom.xml` and commits it back to GitHub. The cluster is described in a single `eksctl` config file.
 
-The demo app is not the point. What this repo shows is the plumbing around it: how Jenkins authenticates to AWS with a single IAM identity, why that identity needs both an IAM policy *and* an EKS access entry, how the image is tagged so each one traces back to a build, how the version bump avoids triggering another build, and how the cluster config was adjusted after a teardown deadlock.
+The demo app is not the point. What this repo shows is the plumbing around it: how Jenkins authenticates to AWS with a single IAM identity, how the pipeline fails fast when the target cluster doesn't exist, how the image is tagged so each one traces back to a build, how the version bump avoids triggering another build, and how the cluster config was adjusted after a teardown deadlock.
 
 ## Technologies used
 
-- **Cloud (AWS):** EKS, ECR, IAM (access keys, EKS access entries), EKS Pod Identity, STS, Elastic Load Balancing
+- **Cloud (AWS):** EKS, ECR, IAM (access keys, EKS access entries), EKS Pod Identity, STS, Elastic Load Balancing (Classic Load Balancer)
 - **Infrastructure as Code:** eksctl (`ClusterConfig`)
 - **Containers & Kubernetes:** Podman (Docker-compatible), Kubernetes, Helm, Chainguard JRE base image
 - **CI/CD:** Jenkins (declarative pipeline + `load`ed Groovy helper script), Git/GitHub
@@ -34,13 +34,13 @@ The demo app is not the point. What this repo shows is the plumbing around it: h
 ┌────────────────────────────────────────────────┐
 │                    Jenkins                     │
 │                                                │
-│  checkout (GitHub) --> mvn clean package       │
+│  checkout (GitHub) --> EKS cluster check       │
 │        |                                       │
 │        v                                       │
-│  generate Containerfile --> podman build       │
+│  mvn clean package --> generate Containerfile  │
 │        |                                       │        ┌────────────┐
 │        v                                       │        │ Amazon ECR │
-│  podman push ----------------------------------┼------->│            │
+│  podman build --> podman push -----------------┼------->│            │
 │        |                                       │        └─────┬──────┘
 │        v                                       │              |
 │  aws eks update-kubeconfig                     │              |
@@ -63,14 +63,14 @@ The demo app is not the point. What this repo shows is the plumbing around it: h
 │  namespace java-maven                                                  │
 │    Helm release java-maven                                             │
 │      Deployment java-maven-app-by-helm   (1 replica, port 8080)        │
-│      Service    java-maven-app-svc       (type LoadBalancer)           │
+│      Service    java-maven-app-svc       (LoadBalancer, 80 -> 8080)    │
 │                     ^                                                  │
 └─────────────────────┼──────────────────────────────────────────────────┘
                       |
-            AWS load balancer  <-- users
+            Classic Load Balancer  <-- users
 ```
 
-**Design intent:** one pipeline takes the code all the way to a running release. The Jenkins IAM identity is the only AWS principal the pipeline uses. It is allowed to push images and read the cluster endpoint, and it is granted access to the Kubernetes API separately through an EKS access entry. The cluster pulls images using its node instance role, so no registry secrets exist inside Kubernetes. The app is exposed with a plain `LoadBalancer` Service. Ingress and Gateway API are left out on purpose to keep this project focused on the pipeline.
+**Design intent:** one pipeline takes the code all the way to a running release. The Jenkins IAM identity is the only AWS principal the pipeline uses. IAM lets it push images and read the cluster endpoint. Its rights inside the Kubernetes API come from EKS access entries, which are a separate layer (see [AWS access model](#aws-access-model)). The cluster pulls images using its node instance role, so no registry secrets exist inside Kubernetes. The app is exposed with a plain `LoadBalancer` Service, which EKS backs with a Classic Load Balancer. Ingress and Gateway API are left out on purpose to keep this project focused on the pipeline.
 
 ## Repository layout
 
@@ -88,7 +88,7 @@ The step logic lives in [`utils.groovy`](utils.groovy) and is loaded with `load`
 
 Stages, in order:
 
-1. **init:** loads `utils.groovy` and reads the app version from `pom.xml` with `mvn help:evaluate`, dropping the `-SNAPSHOT` suffix (`1.1.0-SNAPSHOT` → `1.1.0`).
+1. **init:** loads `utils.groovy` and checks that the target cluster exists (`aws eks describe-cluster`). If the check fails, the build stops right away instead of failing at the deploy stage after the image has been built and pushed. It then reads the app version from `pom.xml` with `mvn help:evaluate`, dropping the `-SNAPSHOT` suffix (`1.1.0-SNAPSHOT` → `1.1.0`).
 2. **Compile Application Code:** `mvn clean package` compiles, runs the tests and builds the Spring Boot JAR.
 3. **Container build:**
    - Generates a `Containerfile` during the build. It uses a minimal Chainguard JRE base image, copies in the JAR, and labels the image with the Git commit (`org.opencontainers.image.commit`). The file is created fresh on every run and is listed in `.gitignore`, so it never goes stale against the JAR name.
@@ -109,9 +109,9 @@ Stages, in order:
 
 ## AWS access model
 
-The pipeline uses a single IAM user's access key. Getting it to work took two separate grants, because AWS IAM and Kubernetes authorization are separate systems:
+The pipeline uses one IAM identity's access key, stored in Jenkins. Two separate layers decide what that identity can do: AWS IAM for AWS API calls, and EKS access entries for the Kubernetes API.
 
-1. **IAM policy:** lets the user use ECR and call `eks:DescribeCluster`, which `aws eks update-kubeconfig` needs to build a kubeconfig:
+1. **IAM policy:** the AWS calls the pipeline makes are ECR (repository, login, push) and `eks:DescribeCluster`, which the cluster check and `aws eks update-kubeconfig` both use:
 
    ```json
    {
@@ -130,14 +130,14 @@ The pipeline uses a single IAM user's access key. Getting it to work took two se
    }
    ```
 
-2. **EKS access entry:** with only the IAM policy, the user could fetch a kubeconfig, but every Helm call to the Kubernetes API was denied. Being able to *find* the cluster doesn't give rights *inside* it. The user had to be added to the cluster's **access entries** (type `Standard`) with an access policy that allows Helm to create the namespace and manage the release. The cluster creator gets this access automatically, which is why the problem only shows up when the pipeline uses a different identity.
+2. **EKS access entries:** the identity that creates the cluster gets cluster-admin access by default, so when Jenkins uses that same identity's keys, nothing extra is needed. A *different* identity can fetch a kubeconfig with the policy above, but every Helm call to the Kubernetes API is denied: being able to find the cluster doesn't give rights inside it. In that case, add the identity to the cluster's access entries (type `Standard`) with the `AmazonEKSClusterAdminPolicy` access policy.
 
 ## Deployment (Helm)
 
 The chart in [`helm-chart/`](helm-chart/) is small on purpose:
 
 - **Deployment:** one replica of the app container on port 8080. The image is not set in `values.yaml`; the pipeline passes it at deploy time.
-- **Service:** `type: LoadBalancer`, port 8080. With no load balancer controller installed, EKS provisions an AWS load balancer for the Service and gives it a public DNS name.
+- **Service:** `type: LoadBalancer`, listening on port 80 and forwarding to the container's port 8080. The AWS Load Balancer Controller isn't installed, so the load balancer comes from the cloud provider controller built into EKS. That controller creates a **Classic Load Balancer** by default, and its DNS name becomes the Service's external address.
 
 The release is named `java-maven` and installed in the `java-maven` namespace (`--create-namespace`). `helm upgrade --install` makes the stage idempotent: the first run installs the release, and later runs upgrade it.
 
@@ -150,7 +150,7 @@ The kubeconfig is written to a file in the job workspace (`--kubeconfig test-clu
 - EKS 1.36 in `us-east-1`, one managed node group of 2 × `t3.small` with SSH using the `devops-key` key pair
 - `disableDefaultAddons: true` with the add-ons listed explicitly: `eks-pod-identity-agent`, `vpc-cni`, `kube-proxy`, `coredns`
 - **Pod Identity for the VPC CNI:** `AmazonEKS_CNI_Policy` is bound to the `aws-node` service account through a Pod Identity association, so the CNI's AWS permissions are scoped to that service account instead of relying on the node instance role
-- **CoreDNS without a PodDisruptionBudget:** a lesson from tearing down earlier clusters (see [Troubleshooting](#troubleshooting)). Because default add-ons are disabled, `metrics-server` isn't installed either.
+- **CoreDNS without a PodDisruptionBudget:** a lesson from tearing down earlier clusters (see [Troubleshooting](#troubleshooting))
 
 The cluster name `test-cluster` must match `EKS_CLUSTER_NAME` in the `Jenkinsfile`. The pipeline expects the cluster to exist already; it doesn't create it.
 
@@ -164,35 +164,21 @@ The cluster name `test-cluster` must match `EKS_CLUSTER_NAME` in the `Jenkinsfil
    eksctl create cluster -f eksctl/cluster.yaml
    ```
 
-2. **Create the pipeline's IAM user**, attach the policy from [AWS access model](#aws-access-model) and create an access key for it.
-
-3. **Grant the user access to the cluster:**
-
-   ```bash
-   aws eks create-access-entry --cluster-name test-cluster \
-     --principal-arn arn:aws:iam::<account-id>:user/<jenkins-user> --type STANDARD
-
-   aws eks associate-access-policy --cluster-name test-cluster \
-     --principal-arn arn:aws:iam::<account-id>:user/<jenkins-user> \
-     --policy-arn arn:aws:eks::aws:cluster-access-policy/<access-policy> \
-     --access-scope type=cluster
-   ```
-
-4. **Create the Jenkins credentials:**
+2. **Create the Jenkins credentials.** The AWS key should belong to the identity that created the cluster, or to one that has been given access as described in [AWS access model](#aws-access-model).
 
    | Credential ID | Type | Purpose |
    |---|---|---|
    | `aws-jenkins-access-key` | Username with password: username = `AWS_ACCESS_KEY_ID`, password = `AWS_SECRET_ACCESS_KEY`, *Treat username as secret* checked | AWS CLI calls (STS, ECR, EKS) |
    | `git-pat-asgmt-11` | Username with password: GitHub username + Personal Access Token | Pushes the version-bump commit to GitHub |
 
-5. **Create a Pipeline job** with *Pipeline script from SCM* pointing at this repo, enable *Poll SCM*, and add the *Polling ignores commits with certain messages* behaviour with `(?s).*\[skip ci\].*`.
+3. **Create a Pipeline job** with *Pipeline script from SCM* pointing at this repo, enable *Poll SCM*, and add the *Polling ignores commits with certain messages* behaviour with `(?s).*\[skip ci\].*`.
 
-6. **Run the job, then open the app:**
+4. **Run the job, then open the app:**
 
    ```bash
    aws eks update-kubeconfig --name test-cluster --region us-east-1
    kubectl get svc java-maven-app-svc -n java-maven
-   # browse to http://<EXTERNAL-IP>:8080
+   # browse to http://<EXTERNAL-IP>  (the load balancer's DNS name; it can take a few minutes to resolve)
    ```
 
 **Teardown:** uninstall the release first so Kubernetes deletes the load balancer it created, then delete the cluster:
@@ -206,20 +192,20 @@ eksctl delete cluster -f eksctl/cluster.yaml
 
 **`eksctl delete cluster` hangs forever on "N pods are unevictable from node ..."**
 
-`eksctl` cordons every node in the node group up front, then drains them one at a time. On a small cluster (e.g. 2 nodes, one replica of `coredns`/`metrics-server` per node) this deadlocks against their `PodDisruptionBudget`s: evicting the replica on the node being drained is only allowed if the other replica is `Ready`, but that other replica can never reschedule because every node is already cordoned. The `PodDisruptionBudget` ends up reporting `ALLOWED DISRUPTIONS: 0`, and `eksctl` retries indefinitely.
+`eksctl` cordons every node in the node group up front, then drains them one at a time. On a small cluster (e.g. 2 nodes, one `coredns` replica per node) this deadlocks against the CoreDNS `PodDisruptionBudget`: evicting the replica on the node being drained is only allowed if the other replica is `Ready`, but that other replica can never reschedule because every node is already cordoned. The `PodDisruptionBudget` ends up reporting `ALLOWED DISRUPTIONS: 0`, and `eksctl` retries indefinitely.
 
-Fix: since the cluster is being torn down anyway, delete the PDBs so eviction can proceed. The running `eksctl delete` picks this up on its next retry:
+Fix: since the cluster is being torn down anyway, delete the PDB so eviction can proceed. The running `eksctl delete` picks this up on its next retry:
 
 ```bash
-kubectl delete pdb coredns metrics-server -n kube-system
+kubectl delete pdb coredns -n kube-system
 ```
 
-The current [`cluster.yaml`](eksctl/cluster.yaml) avoids the problem from the start: the CoreDNS PDB is disabled and `metrics-server` is not installed. Run `kubectl get pdb -A` to confirm no PDBs remain.
+The current [`cluster.yaml`](eksctl/cluster.yaml) avoids the problem from the start by disabling the CoreDNS PDB. `kubectl get pdb -A` confirms that none exists.
 
 ## Security notes
 
 - AWS keys are stored as a Jenkins credential and only exposed inside `withCredentials` blocks. *Treat username as secret* masks the access key ID in build logs as well as the secret key.
-- The GitHub push uses a Personal Access Token through the Git plugin's `gitUsernamePassword` binding, so the token is never written into the remote URL or the repo config.
+- The GitHub push uses a Personal Access Token stored as a Jenkins credential. It is bound only for the push step, through the Git plugin's `gitUsernamePassword` binding.
 - Shell tracing is turned off (`set +x`) around `podman login` so the ECR token isn't echoed into the console log.
 - No registry credentials exist in the cluster. Nodes pull from ECR with their instance role.
 - The app runs on a minimal Chainguard JRE base image.
@@ -227,7 +213,7 @@ The current [`cluster.yaml`](eksctl/cluster.yaml) avoids the problem from the st
 ## Known limitations / next steps
 
 - **IAM scope:** `ecr:*` on `"*"` is far broader than the pipeline needs. Next step: list only the ECR actions used for login and push, and scope `eks:DescribeCluster` to the cluster ARN.
-- **Long-lived access keys:** a production setup would replace the IAM user's static key with a role (e.g. an instance profile on the Jenkins host, or OIDC federation).
+- **Long-lived access keys:** a production setup would replace the static key with a role (e.g. an instance profile on the Jenkins host, or OIDC federation). If Jenkins holds the cluster creator's keys, it also holds far more power than deploying needs. A dedicated identity limited to the policy above, plus an access entry, is the tighter setup.
 - **ECR token handling:** the token is held in a pipeline environment variable, which Jenkins doesn't mask, and passed to `podman login` with `-p`. `--password-stdin` would keep it off the command line.
 - **`create-repository || true`** ignores every error, not just "repository already exists", so a real permissions failure only shows up later at push time.
 - **Unpinned base image:** `cgr.dev/chainguard/jre:latest` can change between builds. Pinning a digest would make builds reproducible.
@@ -236,5 +222,5 @@ The current [`cluster.yaml`](eksctl/cluster.yaml) avoids the problem from the st
 
 ## Credits
 
-- The demo Spring Boot application is based on the example app from the [TechWorld with Nana DevOps Bootcamp](https://www.techworld-with-nana.com/devops-bootcamp).
-- The pipeline, Groovy helper script, Helm chart, eksctl cluster config and this documentation are my own work, built for the bootcamp's AWS EKS module.
+- The application is a generic Spring Boot boilerplate. It exists only to give the pipeline something to build.
+- The pipeline, Groovy helper script, Helm chart, eksctl cluster config and this documentation are my own work, built for the AWS EKS module of the [TechWorld with Nana DevOps Bootcamp](https://www.techworld-with-nana.com/devops-bootcamp).
