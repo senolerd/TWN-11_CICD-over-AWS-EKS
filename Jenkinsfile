@@ -5,13 +5,13 @@ pipeline {
     environment {
         //// CONTAINER SETTINGS ////
         // Application's base image for JRE. Image changes might need extra attention to CMD at utils.createContainerfile
-        JRE = 'cgr.dev/chainguard/jre:latest'
+        JRE                 = 'cgr.dev/chainguard/jre:latest'
 
         ////  PIPELINE  SETTINGS ////
-        GIT_CRED_ID = "git-pat-asgmt-11" // Username/Password type of credentials created with Git PAT
-        CI_USER_NAME = "Jenkins CI"
-        CI_USER_MAIL = "jenkins-ci@example.com"
-        SKIP_SIGN = "[skip ci]" // (?s).*\[skip ci\].*  for "Additional Behaviours"/"Polling ignores commits with certain messages"
+        GIT_CRED_ID         = "git-pat-asgmt-11" // Username/Password type of credentials created with Git PAT
+        CI_USER_NAME        = "Jenkins CI"
+        CI_USER_MAIL        = "jenkins-ci@example.com"
+        SKIP_SIGN           = "[skip ci]" // (?s).*\[skip ci\].*  for "Additional Behaviours"/"Polling ignores commits with certain messages"
 
         //// AWS SETTINGS ////
         // AWS_JENKINS_ACC_KEY_ID is a Username/Password type of Jenkins credential for CLI access works.
@@ -27,11 +27,15 @@ pipeline {
         //      given on README.md. The user also should be added to "EKS Access Entries" as the type of "Standart" 
         //      if a deployment user is going to be different than who created the cluster.
 
-        AWS_REGION = "us-east-1"
-        AWS_JENKINS_CRED_ID = "aws-jenkins-access-key"
-        EKS_CLUSTER_NAME = "test-cluster" // The name that used at eksctl/cluster.yaml
-        ECR_REPO_NAME = 'java-maven-app'
-        APP_NAMESPACE = "java-maven"
+        AWS_REGION          = 'us-east-1'
+        AWS_JENKINS_CRED_ID = 'aws-jenkins-access-key'
+        EKS_CLUSTER_NAME    = 'test-cluster' // The name that used at eksctl/cluster.yaml
+        ECR_REPO_NAME       = 'java-maven-app'
+        APP_NAMESPACE       = 'java-maven'
+        LBC_VERSION         = '1.11.0' // Check chart version compatibility with your EKS version
+        LBC_SVC_ACC_NAME    = 'aws-load-balancer-controller'
+        IAM_POLICY_NAME     = 'AWSLoadBalancerControllerIAMPolicy'
+        IAM_ROLE_NAME       = 'AmazonEKSLoadBalancerControllerRole'
     }
 
     tools { 
@@ -43,6 +47,7 @@ pipeline {
             steps {
                 script {
                     utils = load 'utils.groovy'
+                    utils.__init__()
                     utils.eksClusterCheck()
                     env.APP_VER = utils.getAppVersion()
                 }
@@ -68,7 +73,25 @@ pipeline {
             }
         }
 
-        stage("Deploy to EKS") {
+        stage('Prepare EKS') {
+            steps{
+                script{
+                    echo "Getting kubeconfig"
+                    utils.getKubeconfig()
+
+                    echo "Setup IAM & Pod Identity"
+                    utils.setupIAMandPodIdentityForLBC()
+                    
+                    echo "Deploy AWS LBC via Helm"
+                    utils.deployLBCviaHelm()
+
+                    // echo "Verify AWS LBC Deployment"
+                    // utils.verifyLBC()
+                }
+            }
+        }
+
+        stage("Deploy chart to EKS") {
             steps {
                 script{
                     utils.deployChartToEKS()
