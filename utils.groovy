@@ -1,4 +1,8 @@
 void __init__(){
+    // Create temporary directory
+    def tmpDir = pwd(tmp: true)
+    env.KUBECONFIG = "${tmpDir}/kubeconfig"
+
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
         env.AWS_ACCOUNT_ID = sh(script:'aws sts get-caller-identity --query "Account" --output text', returnStdout: true).trim()
     }
@@ -64,20 +68,9 @@ void pushToECR(){
         sh "podman logout ${ECR_REGISTRY}"
 }
 
-
-// echo "Setup IAM & Pod Identity"
-// echo "Deploy AWS LBC via Helm"
-// echo "Verify AWS LBC Deployment"
-
-// LBC_VERSION     = '1.11.0' // Check chart version compatibility with your EKS version
-// IAM_POLICY_NAME = 'AWSLoadBalancerControllerIAMPolicy'
-// IAM_ROLE_NAME   = 'AmazonEKSLoadBalancerControllerRol
-
-
-
 void getKubeconfig(){
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
-        sh "aws eks update-kubeconfig --name ${EKS_CLUSTER_NAME} --region ${AWS_REGION}"
+        sh "aws eks update-kubeconfig --name ${EKS_CLUSTER_NAME} --region ${AWS_REGION} --kubeconfig ${KUBECONFIG}"
     }
  }
 
@@ -152,6 +145,7 @@ void deployLBCviaHelm(){
                 --set serviceAccount.name=${LBC_SVC_ACC_NAME} \
                 --set region=${AWS_REGION} \
                 --set vpcId=${VPC_ID} \
+                --set keepTLSSecret=true \
                 --wait        
         ''' 
     }
@@ -166,16 +160,12 @@ void deployLBCviaHelm(){
 
 
 
-
-
-
-
 void deployChartToEKS() {
     // Update Helm chart version
     sh "sed -i '/appVersion/c\\appVersion: $APP_VER-$BUILD_NUMBER' helm-chart/Chart.yaml"
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
-        // Install or Upgrade application on EKS
-        sh "helm upgrade --install java-maven helm-chart --kubeconfig ${EKS_CLUSTER_NAME}.config -n ${APP_NAMESPACE} --create-namespace --set image=$IMAGE_NAME"
+        // Install/Upgrade java-maven on EKS
+        sh "helm upgrade --install java-maven helm-chart -n ${APP_NAMESPACE} --create-namespace --set image=$IMAGE_NAME"
     }
 }
 
@@ -208,5 +198,13 @@ void eksClusterCheck(){
     }
 }
 
+// void verifyLBC(){
+//     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
+//         sh '''
+//             kubectl get deployment -n kube-system aws-load-balancer-controller
+//             kubectl rollout status deployment/aws-load-balancer-controller -n kube-system --timeout=120s
+//         '''
+//     }
+// }
 
 return this

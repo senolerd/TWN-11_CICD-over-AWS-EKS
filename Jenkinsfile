@@ -111,7 +111,17 @@ pipeline {
             steps {
                 script {
                     utils.gitPushNewVersion()
+                    // utils.verifyLBC()
                 }
+            }
+        }
+    }
+    post {
+        always {
+            // Wipe the temporary directory even if the deployment fails
+            script {
+                def tmpDir = pwd(tmp: true)
+                sh "rm -rf '${tmpDir}'/kubeconfig"
             }
         }
     }
