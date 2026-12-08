@@ -78,47 +78,74 @@ void setupIAMandPodIdentityForLBC(){
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
 
         sh ''' 
-            set -e
+            # set -e
             # Download and create IAM Policy for LBC
             curl -sSL -o iam_policy.json https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v3.6.3/docs/install/iam_policy.json
-            aws iam create-policy \
+            
+            echo "Creating policy"
+            if ! aws iam get-policy --policy-arn  arn:aws:iam::${ACCOUNT_ID}:policy/${IAM_POLICY_NAME} >/dev/null 2>&1; then
+                aws iam create-policy \
                 --policy-name ${IAM_POLICY_NAME} \
                 --policy-document file://iam_policy.json || true
+            fi
 
-            # Create IAM Role with Pod Identity Trust Policy
+
             cat <<EOF > trust-policy.json
-            {
-                "Version": "2012-10-17",
-                "Statement": [
-                {
-                    "Effect": "Allow",
-                    "Principal": {
-                    "Service": "pods.eks.amazonaws.com"
-                    },
-                    "Action": [
-                    "sts:AssumeRole",
-                    "sts:TagSession"
-                    ]
-                }
-                ]
-            }
-            EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "pods.eks.amazonaws.com"
+      },
+      "Action": [
+        "sts:AssumeRole",
+        "sts:TagSession"
+      ]
+    }
+  ]
+}
+EOF
 
-            aws iam create-role \
+            echo "Create IAM Role with Pod Identity Trust Policy"            
+            if ! aws iam get-role --role-name ${IAM_ROLE_NAME} >/dev/null 2>&1; then
+                aws iam create-role \
                 --role-name ${IAM_ROLE_NAME} \
-                --assume-role-policy-document file://trust-policy.json || true
+                --assume-role-policy-document file://trust-policy.json
+            else
+                aws iam update-assume-role-policy \
+                --role-name ${IAM_ROLE_NAME} \
+                --policy-document file://trust-policy.json
+            fi
 
             aws iam attach-role-policy \
-                --role-name ${IAM_ROLE_NAME} \
-                --policy-arn arn:aws:iam::${ACCOUNT_ID}:policy/${IAM_POLICY_NAME}
+            --role-name ${IAM_ROLE_NAME} \
+            --policy-arn arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}
 
-            # 4. Associate IAM Role with Kubernetes ServiceAccount
-            aws eks create-pod-identity-association \
-                --cluster-name ${EKS_CLUSTER_NAME} \
-                --namespace kube-system \
-                --service-account ${LBC_SVC_ACC_NAME} \
-                --role-arn arn:aws:iam::${AWS_ACCOUNT_ID}:role/${IAM_ROLE_NAME} \
-                --region ${AWS_REGION} || true
+            # Create Pod Identity Association if it does not exist
+
+            EXISTING_ASSOC=$(aws eks list-pod-identity-associations \
+            --cluster-name ${EKS_CLUSTER_NAME} \
+            --namespace kube-system \
+            --service-account ${LBC_SVC_ACC_NAME} \
+            --region ${AWS_REGION} \
+            --query 'associations[0].associationId' \
+            --output text)
+
+            echo "EXISTING_ASSOC $EXISTING_ASSOC"
+
+            if [ "$EXISTING_ASSOC" = "None" ] || [ -z "$EXISTING_ASSOC" ]; then
+                aws eks create-pod-identity-association \
+                    --cluster-name ${EKS_CLUSTER_NAME} \
+                    --namespace kube-system \
+                    --service-account ${LBC_SVC_ACC_NAME} \
+                    --role-arn arn:aws:iam::${AWS_ACCOUNT_ID}:role/${IAM_ROLE_NAME} \
+                    --region ${AWS_REGION}
+                echo "Pod Identity association created"
+            else
+                echo "Pod Identity association already exists: $EXISTING_ASSOC"
+            fi
         '''
     }
  }
@@ -150,15 +177,6 @@ void deployLBCviaHelm(){
         ''' 
     }
 }
-
-// void verifyLBC(){
-//     sh '''
-//         kubectl get deployment -n kube-system aws-load-balancer-controller
-//         kubectl rollout status deployment/aws-load-balancer-controller -n kube-system --timeout=120s
-//     '''
-// }
-
-
 
 void deployChartToEKS() {
     // Update Helm chart version
@@ -198,13 +216,5 @@ void eksClusterCheck(){
     }
 }
 
-// void verifyLBC(){
-//     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
-//         sh '''
-//             kubectl get deployment -n kube-system aws-load-balancer-controller
-//             kubectl rollout status deployment/aws-load-balancer-controller -n kube-system --timeout=120s
-//         '''
-//     }
-// }
 
 return this
