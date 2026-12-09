@@ -41,6 +41,7 @@ pipeline {
         // 3) Comment out "--set projectHost" from utils.deployAppChartToEKS() function
         // 4) Comment out "host" from helm-chart/templates/ingress.yaml at ingress rule
         PROJECT_HOST        = "www.senolerd.xyz"
+        ACM_CERT_ARN        = "arn:aws:acm:us-east-1:823899318117:certificate/f44c21c2-e4c0-4917-9faf-e7159d91747d"
     }
 
     tools { 

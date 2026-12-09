@@ -170,7 +170,7 @@ void deployLBCviaHelm(){
                 --set region=${AWS_REGION} \
                 --set vpcId=${VPC_ID} \
                 --set keepTLSSecret=true \
-                -- version ${LBC_CHART_VERSION}
+                --version ${LBC_CHART_VERSION}
                 --wait        
         ''' 
     }
@@ -186,6 +186,7 @@ void deployAppChartToEKS() {
         -n ${APP_NAMESPACE} --create-namespace \
         --set image=$IMAGE_NAME \
         --set projectHost=$PROJECT_HOST \
+        --set acmCertArn=$ACM_CERT_ARN \
         """
     }
 }
