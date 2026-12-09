@@ -1,4 +1,66 @@
-# doc: https://schema.eksctl.io
+# # doc: https://schema.eksctl.io
+# apiVersion: eksctl.io/v1alpha5
+# kind: ClusterConfig
+# metadata:
+#   name: test-cluster
+#   region: us-east-1
+#   version: "1.36"
+# managedNodeGroups:
+#   - name: ng1
+#     instanceType: t3.small
+#     desiredCapacity: 2
+#     minSize: 2
+#     maxSize: 2
+#     volumeSize: 20
+#     ssh:
+#       publicKeyName: devops-key
+# addonsConfig:
+#   disableDefaultAddons: true
+# addons:
+#   - name: eks-pod-identity-agent
+#   - name: vpc-cni
+#     podIdentityAssociations:
+#       - namespace: kube-system
+#         serviceAccountName: aws-node
+#         permissionPolicyARNs:
+#           - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+#   - name: kube-proxy
+#   - name: coredns
+#     configurationValues: |-
+#       podDisruptionBudget:
+#         enabled: false
+#   - name: external-dns
+#     configurationValues: |-
+#       policy: sync
+# iam:
+#   podIdentityAssociations:
+#     - namespace: external-dns
+#       serviceAccountName: external-dns
+#       permissionPolicy:
+#         Version: "2012-10-17"
+#         Statement:
+#           - Effect: Allow
+#             Action:
+#               - route53:ChangeResourceRecordSets
+#             Resource:
+#               - arn:aws:route53:::hostedzone/*
+#           - Effect: Allow
+#             Action:
+#               - route53:ListHostedZones
+#               - route53:ListResourceRecordSets
+#               - route53:ListTagsForResources
+#             Resource:
+#               - "*"
+
+
+
+
+
+
+
+
+
+
 apiVersion: eksctl.io/v1alpha5
 kind: ClusterConfig
 metadata:
@@ -31,28 +93,22 @@ addons:
         enabled: false
   - name: external-dns
     configurationValues: |-
-      provider:
-        name: aws
-      sources:
-        - service
-        - ingress
       policy: sync
-iam:
-  podIdentityAssociations:
-    - namespace: external-dns
-      serviceAccountName: external-dns
-      permissionPolicy:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Action:
-              - route53:ChangeResourceRecordSets
-            Resource:
-              - arn:aws:route53:::hostedzone/*
-          - Effect: Allow
-            Action:
-              - route53:ListHostedZones
-              - route53:ListResourceRecordSets
-              - route53:ListTagsForResources
-            Resource:
-              - "*"
+    podIdentityAssociations:
+      - namespace: external-dns
+        serviceAccountName: external-dns
+        permissionPolicy:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - route53:ChangeResourceRecordSets
+              Resource:
+                - arn:aws:route53:::hostedzone/*
+            - Effect: Allow
+              Action:
+                - route53:ListHostedZones
+                - route53:ListResourceRecordSets
+                - route53:ListTagsForResources
+              Resource:
+                - "*"
