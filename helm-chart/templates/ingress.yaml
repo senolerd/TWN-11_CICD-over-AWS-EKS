@@ -24,7 +24,7 @@ metadata:
   name: java-ingress
   namespace: 
   annotations:
-      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
 spec:
   ingressClassName: lbc-ext-ic
   rules:
