@@ -24,11 +24,12 @@ metadata:
   name: java-ingress
   namespace: 
   annotations:
-      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
 spec:
   ingressClassName: lbc-ext-ic
   rules:
-  - http:
+  - host: "www.senolerd.xyz"
+    http:
       paths:
       - path: /
         pathType: Prefix
