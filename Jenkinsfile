@@ -26,16 +26,21 @@ pipeline {
         //      The user, whom AWS IAM access key going to be used, has to have some permission. Policy sample is 
         //      given on README.md. The user also should be added to "EKS Access Entries" as the type of "Standart" 
         //      if a deployment user is going to be different than who created the cluster.
-
         AWS_REGION          = 'us-east-1'
         AWS_JENKINS_CRED_ID = 'aws-jenkins-access-key'
         EKS_CLUSTER_NAME    = 'test-cluster' // The name that used at eksctl/cluster.yaml
         ECR_REPO_NAME       = 'java-maven-app'
         APP_NAMESPACE       = 'java-maven'
-        LBC_VERSION         = '1.11.0' // Check chart version compatibility with your EKS version
+        LBC_CHART_VERSION   = '3.7.1' // Latest AWS EKS 1.37 compatible 
         LBC_SVC_ACC_NAME    = 'aws-load-balancer-controller'
         IAM_POLICY_NAME     = 'AWSLoadBalancerControllerIAMPolicy'
         IAM_ROLE_NAME       = 'AmazonEKSLoadBalancerControllerRole'
+        // This DNS record will be created by ExternalDNS. Requires ACM cert for host. If test will be done via ALB IP (w/o TLS);
+        // 1) Comment out "PROJECT_HOST" variable above
+        // 2) Comment out "external-dns" item from eksctl/cluster.yaml addons
+        // 3) Comment out "--set projectHost" from utils.deployAppChartToEKS() function
+        // 4) Comment out "host" from helm-chart/templates/ingress.yaml at ingress rule
+        PROJECT_HOST        = "www.senolerd.xyz"
     }
 
     tools { 
@@ -94,7 +99,7 @@ pipeline {
         stage("Deploy chart to EKS") {
             steps {
                 script{
-                    utils.deployChartToEKS()
+                    utils.deployAppChartToEKS()
                 }
             }
         }

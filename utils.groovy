@@ -1,5 +1,5 @@
 void __init__(){
-    // Create temporary directory
+    // Create temporary file that will be removed after every build
     def tmpDir = pwd(tmp: true)
     env.KUBECONFIG = "${tmpDir}/kubeconfig"
 
@@ -32,7 +32,6 @@ CMD ["-jar", "$JAR_FILE"]
 EOF
     """
 }
-
 
 void buildImage() {
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
@@ -125,7 +124,6 @@ EOF
             --policy-arn arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}
 
             # Create Pod Identity Association if it does not exist
-
             EXISTING_ASSOC=$(aws eks list-pod-identity-associations \
             --cluster-name ${EKS_CLUSTER_NAME} \
             --namespace kube-system \
@@ -133,8 +131,6 @@ EOF
             --region ${AWS_REGION} \
             --query 'associations[0].associationId' \
             --output text)
-
-            echo "EXISTING_ASSOC $EXISTING_ASSOC"
 
             if [ "$EXISTING_ASSOC" = "None" ] || [ -z "$EXISTING_ASSOC" ]; then
                 aws eks create-pod-identity-association \
@@ -174,17 +170,23 @@ void deployLBCviaHelm(){
                 --set region=${AWS_REGION} \
                 --set vpcId=${VPC_ID} \
                 --set keepTLSSecret=true \
+                -- version ${LBC_CHART_VERSION}
                 --wait        
         ''' 
     }
 }
 
-void deployChartToEKS() {
+void deployAppChartToEKS() {
     // Update Helm chart version
     sh "sed -i '/appVersion/c\\appVersion: $APP_VER-$BUILD_NUMBER' helm-chart/Chart.yaml"
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
         // Install/Upgrade java-maven on EKS
-        sh "helm upgrade --install java-maven helm-chart -n ${APP_NAMESPACE} --create-namespace --set image=$IMAGE_NAME"
+        sh """
+        helm upgrade --install java-maven helm-chart \
+        -n ${APP_NAMESPACE} --create-namespace \
+        --set image=$IMAGE_NAME \
+        --set projectHost=$PROJECT_HOST \
+        """
     }
 }
 
@@ -216,6 +218,5 @@ void eksClusterCheck(){
         }
     }
 }
-
 
 return this

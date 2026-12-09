@@ -3,7 +3,7 @@ kind: ClusterConfig
 metadata:
   name: test-cluster
   region: us-east-1
-  version: "1.36"
+  version: "1.37"
 managedNodeGroups:
   - name: ng1
     instanceType: t3.small

@@ -4,7 +4,6 @@ metadata:
   name: lbc-ext-params
 spec:
   scheme: internet-facing
-  # ipAddressType: dualstack
   targetType: ip
 ---
 apiVersion: networking.k8s.io/v1
@@ -28,8 +27,8 @@ metadata:
 spec:
   ingressClassName: lbc-ext-ic
   rules:
-  - host: "www.senolerd.xyz"
-    http:
+  - host: {{ .Values.host }}
+    http: 
       paths:
       - path: /
         pathType: Prefix
