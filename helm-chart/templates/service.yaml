@@ -3,7 +3,7 @@ kind: Service
 metadata:
   name: java-maven-app-svc
 spec:
-  type: LoadBalancer
+  type: ClusterIP
   selector:
     app: java-maven-app
   ports:
