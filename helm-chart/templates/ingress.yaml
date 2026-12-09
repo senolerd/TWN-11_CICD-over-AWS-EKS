@@ -29,7 +29,7 @@ metadata:
 spec:
   ingressClassName: lbc-ext-ic
   rules:
-  - host: {{ .Values.host }}
+  - host: {{ .Values.projectHost }}
     http: 
       paths:
       - path: /

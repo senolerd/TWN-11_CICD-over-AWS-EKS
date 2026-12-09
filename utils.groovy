@@ -170,7 +170,7 @@ void deployLBCviaHelm(){
                 --set region=${AWS_REGION} \
                 --set vpcId=${VPC_ID} \
                 --set keepTLSSecret=true \
-                --version ${LBC_CHART_VERSION}
+                --version ${LBC_CHART_VERSION} \
                 --wait        
         ''' 
     }
