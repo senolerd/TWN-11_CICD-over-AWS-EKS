@@ -36,4 +36,4 @@ spec:
           service:
             name: java-maven-app-svc
             port:
-              number: 8080
+              number: 80
