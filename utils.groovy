@@ -186,11 +186,11 @@ void deployAppChartToEKS() {
         -n ${APP_NAMESPACE} --create-namespace \
         --set image=$IMAGE_NAME \
         --set projectHost=$PROJECT_HOST \
-        --set acmCertArn=$ACM_CERT_ARN \
+
         """
     }
 }
-
+        // --set acmCertArn=$ACM_CERT_ARN \
 void versionUpdate() {
     // If evertyhing went well so far it is time to new version.
     echo "Updating application version" // 
@@ -204,7 +204,7 @@ void gitPushNewVersion() {
             git config --local user.email "${CI_USER_MAIL}"
             git add pom.xml
             git commit -m "Version bump ${SKIP_SIGN}"
-            git push origin HEAD:main
+            git push origin HEAD:${GIT_BRANCH.split('/')[1]}
         """
     }
 }
