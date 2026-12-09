@@ -65,6 +65,7 @@ void buildImage() {
 void pushToECR(){
         echo "Pushing image to ${env.ECR_REGISTRY}"
         sh "podman push ${env.IMAGE_NAME}"
+        sh "podman image rm ${env.IMAGE_NAME}"
         sh "podman logout ${ECR_REGISTRY}"
 }
 

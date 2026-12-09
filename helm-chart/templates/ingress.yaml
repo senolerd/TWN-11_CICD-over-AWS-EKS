@@ -1,22 +1,30 @@
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: IngressClassParams
+metadata:
+  name: lbc-ext-params
+spec:
+  scheme: internet-facing
+  # ipAddressType: dualstack
+  targetType: ip
+---
 apiVersion: networking.k8s.io/v1
 kind: IngressClass
 metadata:
-    name: lbc-ext-ic
-
+    name: "lbc-ext-ic"
 spec:
-    scheme: internet-facing
     controller: ingress.k8s.aws/alb
-    # ipAddressType: dualstack
-    targetType: ip
-
+    parameters:
+      apiGroup: elbv2.k8s.aws
+      kind: IngressClassParams
+      name: lbc-ext-params
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: java-ingress
   namespace: 
-annotations:
-    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
-    # alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+  annotations:
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
 spec:
   ingressClassName: lbc-ext-ic
   rules:
