@@ -185,14 +185,13 @@ void deployAppChartToEKS() {
         helm upgrade --install java-maven helm-chart \
         -n ${APP_NAMESPACE} --create-namespace \
         --set image=$IMAGE_NAME \
-        --set projectHost=$PROJECT_HOST \
-
+        --set projectHost=$PROJECT_HOST
         """
     }
 }
-        // --set acmCertArn=$ACM_CERT_ARN \
+
 void versionUpdate() {
-    // If evertyhing went well so far it is time to new version.
+    // If everything went well so far it is time to new version
     echo "Updating application version" // 
     sh '''mvn build-helper:parse-version versions:set -DnewVersion='${parsedVersion.majorVersion}.${parsedVersion.nextMinorVersion}.0-SNAPSHOT' -q versions:commit'''
 }

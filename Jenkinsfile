@@ -11,7 +11,7 @@ pipeline {
         GIT_CRED_ID         = "git-pat-asgmt-11" // Username/Password type of credentials created with Git PAT
         CI_USER_NAME        = "Jenkins CI"
         CI_USER_MAIL        = "jenkins-ci@example.com"
-        SKIP_SIGN           = "[skip ci]" // (?s).*\[skip ci\].*  for "Additional Behaviours"/"Polling ignores commits with certain messages"
+        SKIP_SIGN           = "[skip ci]" // (?s).*\[skip ci\].*  for "Additional Behaviours/Polling ignores commits with certain messages"
 
         //// AWS SETTINGS ////
         // AWS_JENKINS_ACC_KEY_ID is a Username/Password type of Jenkins credential for CLI access works.
@@ -41,7 +41,6 @@ pipeline {
         // 3) Comment out "--set projectHost" from utils.deployAppChartToEKS() function
         // 4) Comment out "host" from helm-chart/templates/ingress.yaml at ingress rule
         PROJECT_HOST        = "www.senolerd.xyz"
-        ACM_CERT_ARN        = "arn:aws:acm:us-east-1:823899318117:certificate/f44c21c2-e4c0-4917-9faf-e7159d91747d"
     }
 
     tools { 
@@ -90,9 +89,6 @@ pipeline {
                     
                     echo "Deploy AWS LBC via Helm"
                     utils.deployLBCviaHelm()
-
-                    // echo "Verify AWS LBC Deployment"
-                    // utils.verifyLBC()
                 }
             }
         }
@@ -117,11 +113,11 @@ pipeline {
             steps {
                 script {
                     utils.gitPushNewVersion()
-                    // utils.verifyLBC()
                 }
             }
         }
     }
+
     post {
         always {
             // Wipe the temporary directory even if the deployment fails
