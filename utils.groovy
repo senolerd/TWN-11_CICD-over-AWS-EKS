@@ -21,129 +21,54 @@ void buildCode() {
 void createContainerfile() {
     env.JAR_FILE = sh(script: 'ls target/*.jar', returnStdout: true).trim().split('/')[1]
 
-    sh """
+    sh '''
     cat << EOF > Containerfile
-FROM $JRE
-LABEL org.opencontainers.image.commit="$GIT_COMMIT"
+FROM ${JRE}
+LABEL org.opencontainers.image.commit="${GIT_COMMIT}"
 EXPOSE 8080
 WORKDIR /app
-COPY target/$JAR_FILE .
-CMD ["-jar", "$JAR_FILE"]
+COPY target/${JAR_FILE} .
+CMD ["-jar", "${JAR_FILE}"]
 EOF
-    """
+    '''
 }
 
 void buildImage() {
+    env.ECR_REGISTRY = "${env.AWS_ACCOUNT_ID}.dkr.ecr.${env.AWS_REGION}.amazonaws.com"
+    env.IMAGE_NAME = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO_NAME}:${APP_VER}-jbn${BUILD_NUMBER}"
+
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
         env.ECR_TOKEN = sh(script:'aws ecr get-login-password', returnStdout: true).trim()
-        env.ECR_REGISTRY = "${env.AWS_ACCOUNT_ID}.dkr.ecr.${env.AWS_REGION}.amazonaws.com"
-        
         echo "ECR Repo check"
         sh 'aws ecr create-repository --repository-name $ECR_REPO_NAME || true'
+    }
 
-        echo "Logging in to the ECR"
-        sh '''
-            set +x 
-            podman login -u AWS -p $ECR_TOKEN ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com 
-            set -x
-            echo "Checking ECR login status"
-            podman login ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com 
+    echo "Logging in to the ECR"
+    sh '''
+        set +x 
+        podman login -u AWS -p ${ECR_TOKEN} ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+        set -x
+        echo "Checking ECR login status"
+        podman login --get-login ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
 
+    '''
+
+    echo "Building image"
+    sh '''
+        podman build -t ${IMAGE_NAME} .
+        podman image prune -f
         '''
-        
-        env.IMAGE_NAME = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO_NAME}:${APP_VER}-jbn${BUILD_NUMBER}"
-        
-        echo "Building image"
-        sh """
-            podman build -t ${env.IMAGE_NAME} .
-            podman image prune -f
-        """
-        }
     }
 
 void pushToECR(){
         echo "Pushing image to ${env.ECR_REGISTRY}"
-        sh "podman push ${env.IMAGE_NAME}"
-        sh "podman image rm ${env.IMAGE_NAME}"
-        sh "podman logout ${ECR_REGISTRY}"
+        sh 'podman push ${IMAGE_NAME}'
+        sh 'podman image rm ${IMAGE_NAME}'
 }
 
 void getKubeconfig(){
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
-        sh "aws eks update-kubeconfig --name ${EKS_CLUSTER_NAME} --region ${AWS_REGION} --kubeconfig ${KUBECONFIG}"
-    }
- }
-
-void setupIAMandPodIdentityForLBC(){
-    withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
-
-        sh ''' 
-            # set -e
-            # Download and create IAM Policy for LBC
-            curl -sSL -o iam_policy.json https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v3.6.3/docs/install/iam_policy.json
-            
-            echo "Creating policy"
-            if ! aws iam get-policy --policy-arn  arn:aws:iam::${ACCOUNT_ID}:policy/${IAM_POLICY_NAME} >/dev/null 2>&1; then
-                aws iam create-policy \
-                --policy-name ${IAM_POLICY_NAME} \
-                --policy-document file://iam_policy.json || true
-            fi
-
-
-            cat <<EOF > trust-policy.json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "Service": "pods.eks.amazonaws.com"
-      },
-      "Action": [
-        "sts:AssumeRole",
-        "sts:TagSession"
-      ]
-    }
-  ]
-}
-EOF
-
-            echo "Create IAM Role with Pod Identity Trust Policy"            
-            if ! aws iam get-role --role-name ${IAM_ROLE_NAME} >/dev/null 2>&1; then
-                aws iam create-role \
-                --role-name ${IAM_ROLE_NAME} \
-                --assume-role-policy-document file://trust-policy.json
-            else
-                aws iam update-assume-role-policy \
-                --role-name ${IAM_ROLE_NAME} \
-                --policy-document file://trust-policy.json
-            fi
-
-            aws iam attach-role-policy \
-            --role-name ${IAM_ROLE_NAME} \
-            --policy-arn arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${IAM_POLICY_NAME}
-
-            # Create Pod Identity Association if it does not exist
-            EXISTING_ASSOC=$(aws eks list-pod-identity-associations \
-            --cluster-name ${EKS_CLUSTER_NAME} \
-            --namespace kube-system \
-            --service-account ${LBC_SVC_ACC_NAME} \
-            --region ${AWS_REGION} \
-            --query 'associations[0].associationId' \
-            --output text)
-
-            if [ "$EXISTING_ASSOC" = "None" ] || [ -z "$EXISTING_ASSOC" ]; then
-                aws eks create-pod-identity-association \
-                    --cluster-name ${EKS_CLUSTER_NAME} \
-                    --namespace kube-system \
-                    --service-account ${LBC_SVC_ACC_NAME} \
-                    --role-arn arn:aws:iam::${AWS_ACCOUNT_ID}:role/${IAM_ROLE_NAME} \
-                    --region ${AWS_REGION}
-                echo "Pod Identity association created"
-            else
-                echo "Pod Identity association already exists: $EXISTING_ASSOC"
-            fi
-        '''
+        sh 'aws eks update-kubeconfig --name ${EKS_CLUSTER_NAME} --region ${AWS_REGION} --kubeconfig ${KUBECONFIG}'
     }
  }
 
@@ -158,7 +83,6 @@ void deployLBCviaHelm(){
                         """, returnStdout: true ).trim()
 
         sh ''' 
-            set -e
             helm repo add eks https://aws.github.io/eks-charts
             helm repo update eks
 
@@ -166,26 +90,27 @@ void deployLBCviaHelm(){
                 -n kube-system \
                 --set clusterName=${EKS_CLUSTER_NAME} \
                 --set serviceAccount.create=true \
-                --set serviceAccount.name=${LBC_SVC_ACC_NAME} \
+                --set serviceAccount.name="aws-load-balancer-controller" \
                 --set region=${AWS_REGION} \
                 --set vpcId=${VPC_ID} \
                 --set keepTLSSecret=true \
                 --version ${LBC_CHART_VERSION} \
-                --wait        
+                --wait
         ''' 
     }
 }
 
 void deployAppChartToEKS() {
     // Update Helm chart version
-    sh "sed -i '/appVersion/c\\appVersion: $APP_VER-$BUILD_NUMBER' helm-chart/Chart.yaml"
+    sh "sed -i '/appVersion/c\\appVersion: ${APP_VER}-jbn${BUILD_NUMBER}' helm-chart/Chart.yaml"
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
         // Install/Upgrade java-maven on EKS
         sh """
         helm upgrade --install java-maven helm-chart \
         -n ${APP_NAMESPACE} --create-namespace \
         --set image=$IMAGE_NAME \
-        --set projectHost=$PROJECT_HOST
+        --set projectHost=$PROJECT_HOST \
+        --wait
         """
     }
 }
@@ -212,9 +137,9 @@ void eksClusterCheck(){
     echo "Checking cluster existence"
     withCredentials([usernamePassword(credentialsId: env.AWS_JENKINS_CRED_ID, passwordVariable: 'AWS_SECRET_ACCESS_KEY', usernameVariable: 'AWS_ACCESS_KEY_ID')]) {
         try {
-            sh("aws eks describe-cluster --name ${env.EKS_CLUSTER_NAME} --region ${env.AWS_REGION} > /dev/null") 
+            sh("aws eks describe-cluster --name ${env.EKS_CLUSTER_NAME} --region ${env.AWS_REGION} > /dev/null")
         } catch (Exception e) {
-            error("Cluster named '${env.EKS_CLUSTER_NAME}' not found ")
+            error("Cluster named '${env.EKS_CLUSTER_NAME}' not found. [ ${e} ]")
         }
     }
 }

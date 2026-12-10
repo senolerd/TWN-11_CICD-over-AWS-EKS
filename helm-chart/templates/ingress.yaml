@@ -21,7 +21,6 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: java-ingress
-  namespace: 
   annotations:
       alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
 spec:
