@@ -128,7 +128,7 @@ void gitPushNewVersion() {
             git config --local user.email "${CI_USER_MAIL}"
             git add pom.xml
             git commit -m "Version bump ${SKIP_SIGN}"
-            git push origin HEAD:${GIT_BRANCH.split('/')[1]}
+            git push origin HEAD:${GIT_BRANCH.replaceFirst('^origin/', '')}
         """
     }
 }

@@ -7,7 +7,7 @@ The demo app is not the point. What this repo shows is the plumbing around it: I
 ## Technologies used
 
 - **Cloud (AWS):** EKS, ECR, Application Load Balancer, ACM, Route 53, IAM (roles, policies, access keys), EKS Pod Identity, EKS access entries, STS
-- **Infrastructure as Code:** eksctl (`ClusterConfig`)
+- **Infrastructure as Code:** eksctl (`ClusterConfig`, applied as CloudFormation stacks)
 - **Containers & Kubernetes:** Podman (Docker-compatible), Kubernetes, Helm, Ingress (`IngressClass`, `IngressClassParams`), AWS Load Balancer Controller, ExternalDNS, Chainguard JRE base image
 - **CI/CD:** Jenkins (declarative pipeline + `load`ed Groovy helper script), Git/GitHub
 - **Build:** Java 17, Maven, Spring Boot
@@ -160,8 +160,8 @@ The pipeline makes no IAM calls. Every IAM role used inside the cluster is creat
 
 **Prerequisites outside this repo:**
 
-- A Route 53 hosted zone for domain used in host defined in Jenkinsfile
-- An ACM certificate in `us-east-1` that covers the hostname that will be used
+- A Route 53 hosted zone for the domain of `PROJECT_HOST` (set in the `Jenkinsfile`)
+- An ACM certificate in `us-east-1` that covers that hostname
 - An EC2 key pair named `devops-key` in the region, or edit the `ssh` block in `cluster.yaml`
 
 **Before the first run,** check the `environment` block of the `Jenkinsfile`, and set at least `PROJECT_HOST` to a hostname in your own zone. Also check `AWS_REGION`, `EKS_CLUSTER_NAME`, `ECR_REPO_NAME`, `APP_NAMESPACE`, `LBC_CHART_VERSION`, the credential IDs and the CI commit identity.
@@ -222,14 +222,16 @@ The current [`cluster.yaml`](eksctl/cluster.yaml) avoids the problem from the st
 
 This happens when the cluster is deleted while the app's Ingress still exists. The ALB, its target groups and its security groups were created by the load balancer controller, and only the controller deletes them, when the Ingress that asked for them is removed. Deleting the cluster removes the controller first, so nothing is left to delete them. They still sit in the cluster's VPC, so the VPC can't be deleted. For the same reason, ExternalDNS never removes the Route 53 record.
 
-Fix: delete the leftovers by hand, in the AWS console or with the CLI. The order matters, because each item is still in use by the one before it:
+Fix: delete the leftovers by hand, in the AWS console or with the CLI, in this order:
 
 1. the `k8s-…` load balancer,
 2. its target groups,
 3. the security groups tagged `elbv2.k8s.aws/cluster`,
 4. the leftover record in Route 53.
 
-Then run `eksctl delete cluster` again so the remaining CloudFormation stacks, including the VPC, finish deleting. To avoid it, follow the teardown order in [Getting started](#getting-started): `helm uninstall java-maven` first, then delete the cluster once the Ingress is gone.
+The order matters because AWS won't delete a target group while the load balancer's listeners still use it, or a security group while the load balancer's network interfaces still use it.
+
+Then run `eksctl delete cluster` again so the remaining CloudFormation stacks, including the VPC, finish deleting. If you delete the VPC by hand instead, the stack that owned it stays in `DELETE_FAILED` and blocks the next `eksctl create cluster` with the same name. Check with `aws cloudformation list-stacks --region us-east-1 --stack-status-filter DELETE_FAILED` and delete any stack it lists; with its resources gone, the delete goes straight through. To avoid it, follow the teardown order in [Getting started](#getting-started): `helm uninstall java-maven` first, then delete the cluster once the Ingress is gone.
 
 ## Security notes
 
@@ -251,6 +253,7 @@ Then run `eksctl delete cluster` again so the remaining CloudFormation stacks, i
 - **No HTTP → HTTPS redirect:** both listeners forward to the app, so plain HTTP is still served.
 - **ExternalDNS scope:** its policy allows changes in every hosted zone in the account, and no domain filter is set.
 - **ECR token handling:** the token is held in a pipeline environment variable, which Jenkins doesn't mask, and passed to `podman login` with `-p`. `--password-stdin` would keep it off the command line.
+- **Assumes the remote is named `origin`:** the push target is `GIT_BRANCH` with a leading `origin/` removed (`replaceFirst('^origin/', '')`), so branch names containing `/` work. With a differently named remote, the prefix would stay and the bump would go to a new branch with that name.
 - **`create-repository || true`** ignores every error, not just "repository already exists", so a real permissions failure only shows up later at push time.
 - **Unpinned base image:** `cgr.dev/chainguard/jre:latest` can change between builds. Pinning a digest would make builds reproducible.
 - **Single replica, no probes, no resource requests** in the chart. Fine for a demo, not for production. Without a readiness probe, "ready" only means the container started, so `helm --wait` can't catch an app that starts and then fails.
