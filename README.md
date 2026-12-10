@@ -76,7 +76,7 @@ Stages, in order:
 3. **Container build:**
    - Generates a `Containerfile` during the build. It uses a minimal Chainguard JRE base image, copies in the JAR, and labels the image with the Git commit (`org.opencontainers.image.commit`). The file is created fresh on every run and is listed in `.gitignore`, so it never goes stale against the JAR name.
    - Builds the ECR registry address from the account ID, so nothing account-specific is hardcoded.
-   - Creates the ECR repository (an "already exists" error is ignored), logs Podman in to ECR with a token from `aws ecr get-login-password`, builds the image, pushes it, then removes the local copy.
+   - Creates the ECR repository if needed (errors are ignored, see [Known limitations](#known-limitations--next-steps)), logs Podman in to ECR with a token from `aws ecr get-login-password`, builds the image, pushes it, then removes the local copy.
    - Tags the image `<app-version>-jbn<build-number>` (for example `1.1.0-jbn42`), so every image in ECR traces back to the Jenkins build that produced it.
 4. **Prepare EKS:** makes sure the AWS Load Balancer Controller is in place. The stage is safe to run on every build:
    - Writes the cluster's kubeconfig to the temporary file.
@@ -154,7 +154,7 @@ The pipeline runs as one IAM identity whose access key is stored in Jenkins. Two
 
 The pipeline makes no IAM calls. Every IAM role used inside the cluster is created by `eksctl`, so those rights belong to whoever creates the cluster, not to the CI identity.
 
-**Kubernetes access.** Installing the controller creates cluster-wide resources (CRDs, cluster roles, webhooks, the `IngressClass`), so the identity needs cluster-admin rights. The identity that creates the cluster gets this by default, so when Jenkins uses those same credentials nothing extra is needed. A *different* identity can still fetch a kubeconfig, but every Helm call to the Kubernetes API is denied: being able to find the cluster doesn't give rights inside it. In that case, add the identity to the cluster's access entries (type `Standard`) with the `AmazonEKSClusterAdminPolicy` access policy.
+**Kubernetes access.** Installing the controller creates cluster-wide resources (CRDs, cluster roles, webhooks, and its own `alb` `IngressClass`), and the app chart adds the cluster-scoped `IngressClass` `lbc-ext-ic` and its `IngressClassParams`, so the identity needs cluster-admin rights. The identity that creates the cluster gets this by default, so when Jenkins uses those same credentials nothing extra is needed. A *different* identity can still fetch a kubeconfig, but every Helm call to the Kubernetes API is denied: being able to find the cluster doesn't give rights inside it. In that case, add the identity to the cluster's access entries (type `Standard`) with the `AmazonEKSClusterAdminPolicy` access policy.
 
 ## Getting started
 
@@ -247,7 +247,7 @@ Then run `eksctl delete cluster` again so the remaining CloudFormation stacks, i
 
 ## Known limitations / next steps
 
-- **The controller install still lives in the app pipeline:** its IAM side moved to `cluster.yaml`, but the pipeline still installs the controller with Helm, so the CI identity needs cluster-admin rights in Kubernetes. In production, the cluster and its platform components would be managed with Terraform (or CloudFormation), leaving the app pipeline with deploy-only rights.
+- **The controller install still lives in the app pipeline:** its IAM side moved to `cluster.yaml`, but the pipeline still installs the controller with Helm, so the CI identity needs cluster-admin rights in Kubernetes. In production, the cluster and its platform components would be managed with Terraform (or CloudFormation). For the app pipeline to get by with namespace-only rights, the `IngressClass` and `IngressClassParams` would also have to move out of the app chart, since both are cluster-scoped.
 - **Controller upgrades are manual:** `LBC_CHART_VERSION` and the inline policy in `cluster.yaml` have to be bumped together, by hand. On an existing cluster, the role's policy also has to be updated, and the new version's CRDs applied before the Helm upgrade, because `helm upgrade` doesn't upgrade the CRDs in a chart's `crds/` folder. On a long-lived cluster this belongs in the IaC workflow, not the app pipeline.
 - **Long-lived access keys:** a production setup would replace the static key with a role (e.g. an instance profile on the Jenkins host, or OIDC federation).
 - **No HTTP → HTTPS redirect:** both listeners forward to the app, so plain HTTP is still served.
